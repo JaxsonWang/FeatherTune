@@ -40,6 +40,7 @@ exit 1
             try:
                 for command in ("start", "restart"):
                     subprocess.run([*ctl, command], check=True, env=self.env, timeout=20)
+                    wait_for(lambda: (self.data / "control.sock").exists(), message="control socket")
                     wait_for(lambda: self.status().get("profile") == "daily", message=command)
                     for path in ("/", "/app.js"):
                         connection = http.client.HTTPConnection("127.0.0.1", 17891, timeout=4)
