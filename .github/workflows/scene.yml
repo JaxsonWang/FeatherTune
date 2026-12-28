@@ -71,8 +71,13 @@ jobs:
         run: |
           set -euo pipefail
           python3 tests/test_packaging.py
-          shellcheck -s sh extensions/scene/{manage,powercfg}.sh
+          shellcheck -s sh extensions/scene/{manage,powercfg,supervisor}.sh
           shellcheck extensions/scene/sync.sh
+          rustup target add aarch64-unknown-linux-gnu
+          if ! command -v aarch64-linux-gnu-gcc >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y gcc-aarch64-linux-gnu libc6-dev-arm64-cross
+          fi
           python3 extensions/scene/package.py "$RUNNER_TEMP/FeatherTune_$TAG.zip" --sha256 "$DIGEST"
           test "$(jq -r .version dist/scene/update.json)" = "$VERSION"
           python3 extensions/scene/test_scene.py
@@ -115,5 +120,5 @@ jobs:
           git push origin HEAD:refs/heads/main
           cd "$RUNNER_TEMP/scene"
           gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" --target "$commit" \
-            --title "FeatherTune Scene Edition $VERSION" --notes-file changelog.md --latest \
+            --title "FeatherTune $VERSION" --notes-file changelog.md --latest \
             "FeatherTune_$VERSION.zip" "FeatherTune_$VERSION.zip.sha256" update.json changelog.md

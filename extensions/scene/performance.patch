@@ -1,0 +1,156 @@
+--- a/rust/cfg.rs
++++ b/rust/cfg.rs
+@@ -19,5 +19,5 @@
+ const KEYS: &[(&str, Kind)] = &[
+     ("enable", Kind::Bool),
+-    ("mode", Kind::Enum(&["auto", "daily", "battery", "game", "perf", "sleep"])),
++    ("mode", Kind::Enum(&["auto", "daily", "battery", "game", "performance", "perf", "sleep"])),
+     ("intensity", Kind::Int(0, 100)),
+     ("auto_game", Kind::Bool),
+@@ -203,5 +203,5 @@
+     c.bouncing_guard = if c.bouncing_guard != 0 { 1 } else { 0 };
+     c.game_opt_unlimit = if c.game_opt_unlimit != 0 { 1 } else { 0 };
+-    if !["auto", "daily", "battery", "game", "perf", "sleep"].contains(&c.mode.as_str()) {
++    if !["auto", "daily", "battery", "game", "performance", "perf", "sleep"].contains(&c.mode.as_str()) {
+         c.mode = "auto".into();
+     }
+@@ -372,5 +372,5 @@
+
+ // ------------------------------------------------------------------- apps ----
+-pub const APP_MODES: [&str; 7] = ["custom", "daily", "battery", "game", "perf", "sleep", "follow"];
++pub const APP_MODES: [&str; 8] = ["custom", "daily", "battery", "game", "performance", "perf", "sleep", "follow"];
+
+ pub fn apps_load() -> bool {
+--- a/rust/policy.rs
++++ b/rust/policy.rs
+@@ -32,4 +32,6 @@
+         "battery" => Spec { idle: (shift(50), shift(45)), touch: (75, 65), uc: Some((25, 35, 40, 60)) },
+         "sleep" => Spec { idle: (shift(60), shift(50)), touch: (100, 100), uc: Some((20, 30, 30, 100)) },
++        // 性能档沿用满速的触摸响应与线程限制，只在空闲时收紧频率
++        "performance" => Spec { idle: (88, 82), ..spec("perf") },
+         "perf" => Spec { idle: (100, 100), touch: (100, 100), uc: Some((40, 50, 70, 100)) },
+         "camera" => Spec { idle: (100, 100), touch: (100, 100), uc: Some((30, 40, 55, 100)) },
+--- a/rust/adpf.rs
++++ b/rust/adpf.rs
+@@ -414,5 +414,5 @@
+             sample_idle_ms: 1000,
+         }),
+-        "perf" | "camera" => Some(AdpfProfile {
++        "performance" | "perf" | "camera" => Some(AdpfProfile {
+             pid_po: 22.0,
+             pid_pu: 4.5,
+@@ -1463,4 +1463,5 @@
+         "daily" => "daily",
+         "battery" => "battery",
++        "performance" => "performance",
+         "perf" => "perf",
+         "camera" => "camera",
+--- a/module/webroot/index.html
++++ b/module/webroot/index.html
+@@ -97,4 +97,5 @@
+         <button type="button" data-qmode="battery">省电</button>
+         <button type="button" data-qmode="game">游戏</button>
++        <button type="button" data-qmode="performance">性能</button>
+         <button type="button" data-qmode="perf">满速</button>
+       </div>
+@@ -379,5 +380,5 @@
+     <div class="sec-hd first"><span>运行模式</span></div>
+     <section class="surface pad-card">
+-      <div class="cos-seg" id="modeSeg" data-count="5">
++      <div class="cos-seg" id="modeSeg" data-count="6">
+         <span class="seg-thumb" aria-hidden="true"></span>
+         <button class="on" data-mode="auto" type="button">自动</button>
+@@ -385,4 +386,5 @@
+         <button data-mode="battery" type="button">省电</button>
+         <button data-mode="game" type="button">游戏</button>
++        <button data-mode="performance" type="button">性能</button>
+         <button data-mode="perf" type="button">满速</button>
+       </div>
+@@ -395,5 +397,5 @@
+         <div>
+           <span class="row-title">省电收紧强度</span>
+-          <span class="row-sub">仅影响离手空闲期，触摸与启动瞬间始终全速放开</span>
++          <span class="row-sub">调节均衡、省电和熄屏时的空闲上限，性能和满速档不受影响</span>
+         </div>
+         <b class="slider-val" id="intVal">50%</b>
+@@ -671,9 +673,10 @@
+       </div>
+     </div>
+-    <div class="cos-seg compact" id="sheetMode" data-count="5">
++    <div class="cos-seg compact" id="sheetMode" data-count="6">
+       <span class="seg-thumb" aria-hidden="true"></span>
+       <button data-m="follow" type="button">跟随</button>
+       <button data-m="game" type="button">游戏</button>
+       <button data-m="battery" type="button">省电</button>
++      <button data-m="performance" type="button">性能</button>
+       <button data-m="perf" type="button">满速</button>
+       <button data-m="custom" type="button">自定义</button>
+--- a/module/webroot/style.css
++++ b/module/webroot/style.css
+@@ -410,4 +410,5 @@
+   .hero-card[data-scene="game"] .g-game { display: inline; }
+   .hero-card[data-scene="battery"] .g-battery { display: inline; }
++  .hero-card[data-scene="performance"] .g-perf,
+   .hero-card[data-scene="perf"] .g-perf { display: inline; }
+   .hero-card[data-scene="sleep"] .g-sleep,
+@@ -502,6 +503,6 @@
+     position: relative;
+     display: grid;
+-    grid-template-columns: repeat(5, 1fr);
+-    gap: 5px;
++    grid-template-columns: repeat(6, minmax(0, 1fr));
++    gap: 2px;
+     margin-top: 14px;
+     padding: 4px;
+@@ -936,4 +937,9 @@
+   .cos-seg[data-count="4"] { --seg-n: 4; }
+   .cos-seg[data-count="5"] { --seg-n: 5; }
++  .cos-seg[data-count="6"] { --seg-n: 6; grid-auto-columns: minmax(0, 1fr); }
++  .cos-seg[data-count="6"] button { padding-inline: 1px; }
++  @media (max-width: 340px) {
++    .cos-seg.compact[data-count="6"] button { font-size: 12px; }
++  }
+   .seg-thumb {
+     position: absolute;
+--- a/module/webroot/app.js
++++ b/module/webroot/app.js
+@@ -469,5 +469,5 @@
+ };
+ const PROFILE_CN = {
+-  daily: '均衡', battery: '省电', game: '游戏', perf: '满速', sleep: '熄屏',
++  daily: '均衡', battery: '省电', game: '游戏', performance: '性能', perf: '满速', sleep: '熄屏',
+   camera: '相机', custom: '自定义', sched_off: '调度暂停', off: '已停用', stopped: '已停止', starting: '启动中'
+ };
+@@ -661,4 +661,5 @@
+     battery: '续航优先 · 压低高频峰值与后台 uclamp',
+     game:    state.cfg_game_mode === 'adpf' ? 'ADPF 游戏闭环接管 · 动态保帧稳功耗' : '完整交还一加风驰引擎 · 零干预满帧',
++    performance: '触控全速响应 · 空闲时适度限频',
+     perf:    '性能全开 · 频率护栏完全释放',
+     sleep:   '熄屏节能 · 亮屏或电源键即刻退出',
+@@ -1082,4 +1083,5 @@
+   battery: '锁定省电：限制性能簇与超大核上限并收紧后台 uclamp，延长续航。',
+   game:    '锁定游戏：按游戏档位策略运行（默认交还一加风驰引擎）。',
++  performance: '空闲时性能核上限 88%，超大核上限 82%，触摸和启动加速时放开到 100%',
+   perf:    '锁定满速：完全释放频率上限，仅保留轻量后台 uclamp 约束。'
+ };
+@@ -1108,4 +1110,6 @@
+     ['daily',   '日常（离手空闲）', `性能 ${shift(72)}% / 超大 ${shift(62)}% · 触摸 100%`],
+     ['battery', '省电（低电自动）', `性能 ${shift(50)}% / 超大 ${shift(45)}% · 触摸 75/65%`],
++    ['performance', '性能（空闲）', '性能 88% / 超大 82% · 触摸 100%'],
++    ['perf',    '满速', '性能 100% / 超大 100%'],
+     ['sleep',   '熄屏 3 秒后',      `性能 ${shift(60)}% / 超大 ${shift(50)}% · 亮屏即退`],
+     ['game',    '游戏（命中名单）', gameDesc]
+@@ -1927,5 +1931,5 @@
+   if (!m) return;
+   if (!await mutate('mode ' + m)) return;
+-  toast('已切到 ' + ({ auto: '自动', daily: '均衡', battery: '省电', game: '游戏', perf: '满速' }[m] || m));
++  toast('已切到 ' + ({ auto: '自动', daily: '均衡', battery: '省电', game: '游戏', performance: '性能', perf: '满速' }[m] || m));
+   setTimeout(refresh, 400);
+ }
+@@ -2246,5 +2250,5 @@
+ }
+
+-const MODE_CN = { follow: '跟随场景', daily: '均衡', sleep: '熄屏', game: '游戏', battery: '省电', perf: '满速', custom: '自定义' };
++const MODE_CN = { follow: '跟随场景', daily: '均衡', sleep: '熄屏', game: '游戏', battery: '省电', performance: '性能', perf: '满速', custom: '自定义' };
+
+ function buildAppRow(a) {
