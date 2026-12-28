@@ -87,10 +87,25 @@ esac
                 if name.endswith(".sh"):
                     subprocess.run(["sh", "-n"], input=archive.read(name), check=True)
                 if name not in ("module.prop", "customize.sh", "post-fs-data.sh", "uninstall.sh",
+                                "service.sh", "action.sh", "webroot/app.js", "webroot/index.html",
                                 "etc/build-info.json") and not name.startswith("scene/"):
                     self.assertEqual(archive.read(name), (ROOT / "module" / name).read_bytes(), name)
             for name, action in (("post-fs-data.sh", "install"), ("uninstall.sh", "uninstall")):
                 self.assertIn(f'sh "$MODDIR/scene/manage.sh" {action} ', archive.read(name).decode())
+
+    def test_webui_only_changes_port(self):
+        edits = {
+            "service.sh": (b"export FEATHER_HTTP_PORT=17891\n", b""),
+            "action.sh": (b"\nPORT=17891\n", b"\nPORT=${FEATHER_HTTP_PORT:-7891}\n"),
+            "webroot/app.js": (b"127.0.0.1:17891", b"127.0.0.1:7891"),
+            "webroot/index.html": (b"127.0.0.1:17891", b"127.0.0.1:7891"),
+        }
+        with ZipFile(ZIP) as archive:
+            for name, (new, old) in edits.items():
+                data = archive.read(name)
+                self.assertIn(new, data, name)
+                self.assertNotIn(b":7891", data, name)
+                self.assertEqual(data.replace(new, old), (ROOT / "module" / name).read_bytes(), name)
 
     def test_callbacks_and_webui_override(self):
         self.invoke("install")

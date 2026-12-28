@@ -12,6 +12,10 @@
 
 如果仍显示 HP，请保持调度关闭
 
+自 v3.3.2-scene.2 起，模块启动的 WebUI 使用 `127.0.0.1:17891`，升级重启后请通过管理器 WebUI 或模块「操作」按钮重新打开，旧端口的书签不再适用
+
+打包时统一设置服务启动环境变量 `FEATHER_HTTP_PORT`、操作按钮和 WebUI 地址，保留原版二进制。手动启动请用 `sh /data/adb/modules/feather_tune/bin/ctl.sh start`，直接运行原版二进制会绕过模块的端口设置
+
 | Scene | FeatherTune 全局模式 |
 | --- | --- |
 | 省电 powersave | battery |

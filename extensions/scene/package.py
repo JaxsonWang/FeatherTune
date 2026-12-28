@@ -17,6 +17,7 @@ from tools import build_info
 
 PROJECT = "https://github.com/JaxsonWang/FeatherTune"
 OUTPUT = ROOT / "dist/scene"
+HTTP_PORT = 17891
 
 
 def require(condition, message):
@@ -51,6 +52,25 @@ def verify_base(archive, version, code):
     for token in ('"mode" =>', '"cfg_enable"', '"profile"', '"applied='):
         require(token in cmd, f"上游 CLI 接口已变化 {token}")
     require('"_lock" =>' in (ROOT / "rust/main.rs").read_text(), "上游缺少 _lock 接口")
+    require('var("FEATHER_HTTP_PORT")' in (ROOT / "rust/state.rs").read_text(),
+            "上游 HTTP 端口配置接口已变化")
+
+
+def webui_overlay(archive):
+    # 开机、操作按钮和 WebUI 重启都经 service.sh，客户端也必须指向相同端口
+    origin = f"http://127.0.0.1:{HTTP_PORT}"
+    changes = {
+        "service.sh": ('export FEATHER_DATA=', f'export FEATHER_HTTP_PORT={HTTP_PORT}\nexport FEATHER_DATA=', 1),
+        "action.sh": ("PORT=${FEATHER_HTTP_PORT:-7891}", f"PORT={HTTP_PORT}", 1),
+        "webroot/app.js": ("http://127.0.0.1:7891", origin, 1),
+        "webroot/index.html": ("http://127.0.0.1:7891/", origin + "/", 2),
+    }
+    patched = {}
+    for filename, (before, after, count) in changes.items():
+        source = archive.read(filename).decode()
+        require(source.count(before) == count, f"上游 WebUI 端口入口已变化 {filename}")
+        patched[filename] = source.replace(before, after).encode()
+    return patched
 
 
 def overlay(archive, version, code):
@@ -66,6 +86,7 @@ def overlay(archive, version, code):
         require(count == 1, f"模块属性异常 {key}")
 
     result = {"module.prop": props.encode()}
+    result.update(webui_overlay(archive))
     for filename, action in (("post-fs-data.sh", "install"), ("uninstall.sh", "uninstall")):
         script = archive.read(filename).decode()
         require(script.endswith("\nexit 0\n") and 'MODDIR=' in script, f"上游入口已变化 {filename}")
@@ -124,6 +145,7 @@ def main():
         f"# FeatherTune Scene Edition {version}\n\n"
         f"基于 [FeatherTune {upstream}](https://github.com/mingzun09/FeatherTune/releases/tag/{upstream})，"
         "保留原模块 ID、WebUI 和调度核心\n\n"
+        f"WebUI 使用本机端口 {HTTP_PORT}，避免与 Surfing 的 7891 冲突，升级重启后请从模块入口重新打开\n\n"
         "覆盖安装前请关闭 Scene 内置 HP，重启后选择 FeatherTune 外部调度\n\n"
         "省电对应 battery，均衡对应 auto，性能和极速共用 perf\n\n"
         f"[使用说明和卸载恢复]({PROJECT}/blob/{version}/extensions/scene/README.md)\n\n"
