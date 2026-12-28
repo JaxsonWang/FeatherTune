@@ -1,0 +1,119 @@
+name: FeatherTune Scene
+on:
+  push:
+    branches: [main]
+    paths: ['extensions/scene/**', '.github/workflows/scene.yml']
+  schedule:
+    - cron: '27 2,14 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: scene-release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.repository == 'JaxsonWang/FeatherTune' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    outputs:
+      tag: ${{ steps.resolve.outputs.tag }}
+      version: ${{ steps.resolve.outputs.version }}
+      upstream: ${{ steps.sync.outputs.upstream }}
+      tree: ${{ steps.sync.outputs.tree }}
+      publish: ${{ steps.resolve.outputs.publish }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Resolve stable release and SHA-256
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/mingzun09/FeatherTune/releases/latest > "$RUNNER_TEMP/upstream.json"
+          tag=$(jq -er '.tag_name' "$RUNNER_TEMP/upstream.json")
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          revision=$(cat extensions/scene/revision)
+          [[ "$revision" =~ ^[1-9][0-9]{0,2}$ ]]
+          version="$tag-scene.$revision"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if git show-ref --verify --quiet "refs/tags/$version"; then
+            test "$(gh release view "$version" --json isDraft --jq .isDraft)" = false
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then exit 0; fi
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+          asset="FeatherTune_$tag.zip"
+          sha=$(jq -er --arg name "$asset" '.assets[] | select(.name==$name) | .digest' "$RUNNER_TEMP/upstream.json")
+          [[ "$sha" =~ ^sha256:[0-9a-f]{64}$ ]]
+          gh release download "$tag" -R mingzun09/FeatherTune -p "$asset" -D "$RUNNER_TEMP"
+          echo "sha=${sha#sha256:}" >> "$GITHUB_OUTPUT"
+      - name: Merge upstream in disposable checkout
+        id: sync
+        if: steps.resolve.outputs.sha != ''
+        env:
+          TAG: ${{ steps.resolve.outputs.tag }}
+        run: bash extensions/scene/sync.sh "$TAG"
+      - name: Validate upstream and build Scene ZIP
+        if: steps.resolve.outputs.sha != ''
+        env:
+          TAG: ${{ steps.resolve.outputs.tag }}
+          DIGEST: ${{ steps.resolve.outputs.sha }}
+          VERSION: ${{ steps.resolve.outputs.version }}
+        run: |
+          set -euo pipefail
+          python3 tests/test_packaging.py
+          shellcheck -s sh extensions/scene/{manage,powercfg}.sh
+          shellcheck extensions/scene/sync.sh
+          python3 extensions/scene/package.py "$RUNNER_TEMP/FeatherTune_$TAG.zip" --sha256 "$DIGEST"
+          test "$(jq -r .version dist/scene/update.json)" = "$VERSION"
+          python3 extensions/scene/test_scene.py
+          python3 extensions/scene/test_daemon.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: steps.resolve.outputs.sha != ''
+        with:
+          name: scene
+          path: dist/scene/
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: needs.build.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: scene
+          path: ${{ runner.temp }}/scene
+      - name: Push only the validated tree and publish immutable version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build.outputs.tag }}
+          VERSION: ${{ needs.build.outputs.version }}
+          UPSTREAM: ${{ needs.build.outputs.upstream }}
+          TREE: ${{ needs.build.outputs.tree }}
+        run: |
+          set -euo pipefail
+          bash extensions/scene/sync.sh "$TAG" "$UPSTREAM"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$TREE"
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
+          commit=$(git rev-parse HEAD)
+          git push origin HEAD:refs/heads/main
+          cd "$RUNNER_TEMP/scene"
+          gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" --target "$commit" \
+            --title "FeatherTune Scene Edition $VERSION" --notes-file changelog.md --latest \
+            "FeatherTune_$VERSION.zip" "FeatherTune_$VERSION.zip.sha256" update.json changelog.md

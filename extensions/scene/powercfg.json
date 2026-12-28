@@ -1,0 +1,12 @@
+{
+    "name": "FeatherTune Scene Edition",
+    "author": "FeatherTune / JaxsonWang",
+    "features": {
+        "strict": true,
+        "pedestal": false
+    },
+    "module": "feather_tune",
+    "state": "/data/adb/feather_scene/mode",
+    "entry": "/data/powercfg.sh",
+    "projectUrl": "https://github.com/JaxsonWang/FeatherTune"
+}
